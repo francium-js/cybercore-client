@@ -1,54 +1,27 @@
 package org.francium.cybercoreClient.client;
 
-import net.ccbluex.liquidbounce.mcef.MCEF;
-import org.cef.CefSettings;
-import org.cef.browser.CefBrowser;
-import org.cef.handler.CefDisplayHandlerAdapter;
-
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Live toast bounding boxes from the overlay page - the click router's map.
  *
- * <p>The overlay page reports "[cc-toast-rects]x,y,w,h;x,y,w,h" (client coordinates, integers,
- * empty payload when no toasts) on every change. A click landing inside any of them belongs to
- * the toast layer; everything else falls through to whatever the player sees underneath. Client
- * coordinates are exactly what the mod feeds browsers as mouse positions, so no conversion
- * happens here.
+ * <p>The overlay page reports "x,y,w,h;x,y,w,h" (client coordinates, integers, empty when
+ * there are no toasts) on every change. A click landing inside any of them belongs to
+ * the toast layer; everything else falls through to whatever the player sees underneath.
  */
-final class BrowserToastRectsBridge {
-
-    private static final String MESSAGE_PREFIX = "[cc-toast-rects]";
+final class BrowserToastRects {
 
     /** A little slack around each toast: sloppy clicks near the border still count as "on it". */
     private static final int HIT_PADDING = 2;
 
     private static volatile int[][] rects = new int[0][];
 
-    private static boolean registered = false;
-
-    private BrowserToastRectsBridge() {
+    private BrowserToastRects() {
     }
 
-    static void register() {
-        if (registered) {
-            return;
-        }
-        registered = true;
-
-        MCEF.INSTANCE.getClient().addDisplayHandler(new CefDisplayHandlerAdapter() {
-            @Override
-            public boolean onConsoleMessage(CefBrowser browser, CefSettings.LogSeverity level,
-                                            String message, String source, int line) {
-                if (!CybercoreClientClient.isOverlayBrowser(browser)
-                        || message == null || !message.startsWith(MESSAGE_PREFIX)) {
-                    return false;
-                }
-                rects = parse(message.substring(MESSAGE_PREFIX.length()));
-                return true;
-            }
-        });
+    static void accept(String payload) {
+        rects = parse(payload);
     }
 
     static void reset() {

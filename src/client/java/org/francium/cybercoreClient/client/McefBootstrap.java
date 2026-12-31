@@ -125,18 +125,18 @@ public final class McefBootstrap {
         finish(onReady, true);
     }
 
-    /**
-     * Decides whether frames can come straight from CEF as a GPU handle instead of a CPU buffer.
-     * MCEF's probe is narrow - on Windows only NVIDIA and AMD pass - and anything it rejects falls
-     * back to the copy path.
-     */
-    /** Re-runs the probe after the player flips the GPU/CPU choice (see BrowserAccelBridge). */
+    /** Decides again after the player flips the GPU/CPU choice (see BrowserPageBridge). */
     static void reapplyAccelerationSupport() {
         if (isReady()) {
             resolveAccelerationSupport();
         }
     }
 
+    /**
+     * Decides whether frames can come straight from CEF as a GPU handle instead of a CPU buffer.
+     * MCEF's probe is narrow - on Windows only NVIDIA and AMD pass - and anything it rejects falls
+     * back to the copy path.
+     */
     private static void resolveAccelerationSupport() {
         // The config gates the GPU path: sharing frames depends on the driver, and some machines
         // are better off on software ones (see CybercoreConfig).

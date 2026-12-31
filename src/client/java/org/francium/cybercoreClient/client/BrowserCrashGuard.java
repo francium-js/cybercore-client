@@ -11,8 +11,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Revives the page when Chromium's renderer process dies.
  *
- * <p>A dead renderer sends no frames, so the paint-freshness gate keeps the world clean - but
- * nothing would ever come back on its own: the browser object stays alive while the process
+ * <p>Nothing would ever come back on its own: the browser object stays alive while the process
  * behind it is gone, and every open after that shows a frozen texture until the game restarts.
  * The suspected trigger is a crash mid-navigation (heavy route switch + instant close). Reload
  * spawns a fresh renderer process; the load guard, the zoom reapply and the once-a-second flag
@@ -25,17 +24,10 @@ final class BrowserCrashGuard {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("cybercore-client");
 
-    private static boolean registered = false;
-
     private BrowserCrashGuard() {
     }
 
     static void register() {
-        if (registered) {
-            return;
-        }
-        registered = true;
-
         MCEF.INSTANCE.getClient().getHandle().addRequestHandler(new CefRequestHandlerAdapter() {
             @Override
             public void onRenderProcessTerminated(CefBrowser browser,

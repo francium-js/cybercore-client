@@ -35,8 +35,6 @@ final class BrowserLoadGuard extends CefLoadHandlerAdapter {
 
     private static final BrowserLoadGuard INSTANCE = new BrowserLoadGuard();
 
-    private static boolean registered = false;
-
     /** Per-browser retry state, present only while that browser sits parked on BLANK_URL. */
     private static final Map<CefBrowser, Integer> PARKED_TICKS = new ConcurrentHashMap<>();
 
@@ -45,11 +43,7 @@ final class BrowserLoadGuard extends CefLoadHandlerAdapter {
 
     /** Must run before the browsers are created, so the very first failed loads are caught too. */
     static void register() {
-        if (registered) {
-            return;
-        }
         MCEF.INSTANCE.getClient().addLoadHandler(INSTANCE);
-        registered = true;
     }
 
     static boolean isParked(MCEFBrowser browser) {

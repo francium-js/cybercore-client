@@ -24,17 +24,10 @@ final class BrowserClientFlag {
     private static final String SEED_SCRIPT =
             "try{localStorage.setItem('isMCEFcliendMod','true');}catch(e){}";
 
-    private static boolean registered = false;
-
     private BrowserClientFlag() {
     }
 
     static void register() {
-        if (registered) {
-            return;
-        }
-        registered = true;
-
         MCEF.INSTANCE.getClient().addLoadHandler(new CefLoadHandlerAdapter() {
             @Override
             public void onLoadStart(CefBrowser browser, CefFrame frame, CefRequest.TransitionType transitionType) {

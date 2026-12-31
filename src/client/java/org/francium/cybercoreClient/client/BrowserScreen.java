@@ -8,7 +8,6 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 
 import java.lang.reflect.Field;
 
@@ -60,7 +59,7 @@ public class BrowserScreen extends Screen {
     }
 
     private CybercoreBrowser retarget(double guiX, double guiY) {
-        return retargetFb(toBrowserX(guiX), toBrowserY(guiY));
+        return retargetFb(CybercoreClientClient.toFbX(guiX), CybercoreClientClient.toFbY(guiY));
     }
 
     /**
@@ -80,8 +79,7 @@ public class BrowserScreen extends Screen {
 
     @Override
     protected void init() {
-        var window = minecraft.getWindow();
-        browser.resize(Math.max(1, window.getWidth()), Math.max(1, window.getHeight()));
+        browser.fitToWindow();
 
         BrowserTextInputTracker.install(browser);
 
@@ -98,18 +96,8 @@ public class BrowserScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-        Identifier texture = BrowserTexture.resolve(browser);
-        if (texture != null) {
-            g.blit(BrowserPipelines.forBrowser(browser), texture, 0, 0, 0f, 0f, width, height, width, height);
-        }
-    }
-
-    private int toBrowserX(double guiX) {
-        return (int) (guiX * minecraft.getWindow().getGuiScale());
-    }
-
-    private int toBrowserY(double guiY) {
-        return (int) (guiY * minecraft.getWindow().getGuiScale());
+        browser.fitToWindow();
+        BrowserPainter.draw(g, browser);
     }
 
     private void setKeyboardModifiers(int sdlModifiers) {
@@ -128,7 +116,8 @@ public class BrowserScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean isFocused) {
         setKeyboardModifiers(event.modifiers());
         pressTarget = retarget(event.x(), event.y());
-        pressTarget.sendMousePress(toBrowserX(event.x()), toBrowserY(event.y()), event.button());
+        pressTarget.sendMousePress(CybercoreClientClient.toFbX(event.x()),
+                CybercoreClientClient.toFbY(event.y()), event.button());
         return true;
     }
 
@@ -139,7 +128,8 @@ public class BrowserScreen extends Screen {
         // has drifted meanwhile - exactly how a browser treats a drag out of an element.
         CybercoreBrowser target = pressTarget != null ? pressTarget : retarget(event.x(), event.y());
         pressTarget = null;
-        target.sendMouseRelease(toBrowserX(event.x()), toBrowserY(event.y()), event.button());
+        target.sendMouseRelease(CybercoreClientClient.toFbX(event.x()),
+                CybercoreClientClient.toFbY(event.y()), event.button());
         return true;
     }
 
@@ -157,7 +147,7 @@ public class BrowserScreen extends Screen {
         // touchpad pinch-zoom arrives as ctrl+wheel - dropping either kills the gesture. Queried
         // from SDL directly because the scroll event itself carries no modifier state, and
         // Minecraft's own helpers remap ctrl to cmd on macOS, which the page must not see.
-        browser.sendMouseWheel(toBrowserX(mouseX), toBrowserY(mouseY),
+        browser.sendMouseWheel(CybercoreClientClient.toFbX(mouseX), CybercoreClientClient.toFbY(mouseY),
                 scrollX, scrollY, SdlModifiers.currentForCef());
         return true;
     }
@@ -175,7 +165,7 @@ public class BrowserScreen extends Screen {
         }
         swallowNextChar = false;
         forwardedBrowserKey = CybercoreClientClient.matchesBrowserKey(event);
-        // Escape is normally the page's call (see BrowserEscapeBridge); on the blank fallback page
+        // Escape is normally the page's call (see BrowserPageBridge); on the blank fallback page
         // there is no app to ask.
         if (event.isEscape() && BrowserLoadGuard.isParked(browser)) {
             onClose();

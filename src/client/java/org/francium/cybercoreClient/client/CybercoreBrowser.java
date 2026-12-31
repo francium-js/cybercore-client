@@ -1,6 +1,7 @@
 package org.francium.cybercoreClient.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.Window;
 import net.ccbluex.liquidbounce.mcef.MCEFPlatform;
 import net.ccbluex.liquidbounce.mcef.cef.MCEFBrowser;
 import net.ccbluex.liquidbounce.mcef.cef.MCEFBrowserSettings;
@@ -17,65 +18,69 @@ import org.lwjgl.sdl.SDLKeyboard;
 import java.awt.Rectangle;
 
 /**
- * {@link MCEFBrowser} plus what the mod needs from a browser: true HiDPI on the software path and
- * touchpad-grade wheel input. Subclassing is the fork's own intended escape hatch ("in case a mod
- * wants to extend MCEFBrowser and override the repaint logic").
+ * {@link MCEFBrowser} plus what the mod needs from a browser: true HiDPI and touchpad-grade wheel
+ * input. Subclassing is the fork's own intended escape hatch ("in case a mod wants to extend
+ * MCEFBrowser and override the repaint logic").
  */
 final class CybercoreBrowser extends MCEFBrowser {
 
-    /** Fixed at creation, like the rendering path itself: the two may differ per browser. */
     private final boolean acceleratedFrames;
 
-    /** True DIP scaling (device scale factor + coordinate conversion) vs the zoom fallback. */
-    private final boolean dipScaling;
+    /**
+     * Physical pixels per page unit (DIP), as reported to Chromium, for the browser's whole life.
+     *
+     * <p>It must never change on a live browser: Chromium re-reads it on the next resize and then
+     * stops painting for good (seen on CEF 152). When the window moves to a display with another
+     * scale, page zoom makes up the difference instead (see syncBrowserZoom).
+     */
+    private final float deviceScale;
+
+    private int fittedWidth = 0;
+    private int fittedHeight = 0;
 
     CybercoreBrowser(MCEFClient client, String url, boolean transparent, MCEFBrowserSettings settings,
-                     boolean acceleratedFrames, boolean dipScaling) {
+                     boolean acceleratedFrames, float deviceScale) {
         super(client, url, transparent, settings);
         this.acceleratedFrames = acceleratedFrames;
-        this.dipScaling = dipScaling;
+        this.deviceScale = deviceScale;
     }
 
     boolean isAcceleratedFrames() {
         return acceleratedFrames;
     }
 
-    boolean usesDipScaling() {
-        return dipScaling;
+    float deviceScale() {
+        return deviceScale;
     }
 
     // ---- HiDPI ------------------------------------------------------------------------------
     //
-    // Callers speak framebuffer pixels; a DIP-scaled browser converts sizes and mouse
-    // coordinates to logical units here, at the boundary, and reports the OS scale as the
-    // device scale factor - Chromium then rasters at full native resolution (sharp on retina).
-    //
-    // Only where proven to work: the accelerated path's frame filter chokes on a scale factor,
-    // and Windows software rendering ignores the reported factor outright. So true DIP is a
-    // macOS-software affair; everyone else runs at scale 1 with the OS scale folded into page
-    // zoom (see syncBrowserZoom).
+    // Callers speak framebuffer pixels. Sizes and mouse coordinates are converted to DIP here, at
+    // the boundary, and Chromium rasters them back at the device scale - so a frame always has as
+    // many pixels as the window does.
 
-    private int toDip(int pixels) {
-        if (!dipScaling) {
-            return pixels;
+    /** Makes the page as large as the window. Costs nothing while the size stays the same. */
+    void fitToWindow() {
+        Window window = Minecraft.getInstance().getWindow();
+        int width = Math.max(1, window.getWidth());
+        int height = Math.max(1, window.getHeight());
+        if (width == fittedWidth && height == fittedHeight) {
+            return;
         }
-        return Math.max(1, Math.round(pixels / CybercoreClientClient.displayScale()));
+        fittedWidth = width;
+        fittedHeight = height;
+        resize(Math.max(1, toDip(width)), Math.max(1, toDip(height)));
     }
 
-    /**
-     * Framebuffer pixels to the page's CLIENT coordinates - the space getBoundingClientRect and
-     * clientX live in, which the toast rectangles are reported in. Client pixels sit behind BOTH
-     * scaling stages: the device scale factor (DIP browsers) and the page zoom - and since one
-     * path puts the OS scale into the factor and the other into zoom, the combined divisor is
-     * the same product either way: contentScale times the player's multiplier.
-     */
-    int toClientCoord(int pixels) {
-        return (int) Math.round(pixels / CybercoreClientClient.effectivePageScale());
+    private int toDip(int pixels) {
+        return Math.round(pixels / deviceScale);
     }
 
     @Override
-    public void resize(int width, int height) {
-        super.resize(toDip(width), toDip(height));
+    public boolean getScreenInfo(CefBrowser browser, CefScreenInfo screenInfo) {
+        Rectangle view = browser_rect_.getBounds();
+        screenInfo.Set(deviceScale, 32, 8, false, view, view);
+        return true;
     }
 
     @Override
@@ -91,11 +96,6 @@ final class CybercoreBrowser extends MCEFBrowser {
     @Override
     public void sendMouseRelease(int mouseX, int mouseY, int button) {
         super.sendMouseRelease(toDip(mouseX), toDip(mouseY), button);
-    }
-
-    @Override
-    public void sendMouseWheel(int mouseX, int mouseY, double amount) {
-        super.sendMouseWheel(toDip(mouseX), toDip(mouseY), amount);
     }
 
     /**
@@ -181,19 +181,5 @@ final class CybercoreBrowser extends MCEFBrowser {
     /** Key events always name a Latin letter; asking for the scancode gives the layout's own. */
     private static boolean isTypedInNonLatinScript(KeyEvent event) {
         return SDLKeyboard.SDL_GetKeyFromScancode(event.key(), (short) 0, false) > 0x7F;
-    }
-
-    @Override
-    public boolean getScreenInfo(CefBrowser browser, CefScreenInfo screenInfo) {
-        if (!dipScaling) {
-            return super.getScreenInfo(browser, screenInfo);
-        }
-        float scale = CybercoreClientClient.displayScale();
-        var window = Minecraft.getInstance().getWindow();
-        Rectangle rect = new Rectangle(0, 0,
-                Math.max(1, Math.round(window.getWidth() / scale)),
-                Math.max(1, Math.round(window.getHeight() / scale)));
-        screenInfo.Set(scale, 32, 8, false, rect, rect);
-        return true;
     }
 }

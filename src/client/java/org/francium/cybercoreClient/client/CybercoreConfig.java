@@ -31,16 +31,16 @@ public final class CybercoreConfig {
      */
     private static final boolean DEFAULT_ACCELERATED_PAINT = true;
 
-    static final int DEFAULT_BROWSER_SCALE_PERCENT = 100;
-    static final int MIN_BROWSER_SCALE_PERCENT = 50;
-    static final int MAX_BROWSER_SCALE_PERCENT = 200;
+    private static final int DEFAULT_BROWSER_SCALE_PERCENT = 100;
+    private static final int MIN_BROWSER_SCALE_PERCENT = 50;
+    private static final int MAX_BROWSER_SCALE_PERCENT = 200;
 
     private static volatile String baseUrl = DEFAULT_BASE_URL;
 
     /**
      * The player's manual browser scale (percent) on top of the OS content scale - the escape
      * hatch for machines where the auto-detected scale is wrong. Set from the site's settings
-     * page (BrowserScaleBridge), persisted so it applies from launch.
+     * page (BrowserPageBridge), persisted so it applies from launch.
      */
     private static volatile int browserScalePercent = DEFAULT_BROWSER_SCALE_PERCENT;
 
@@ -91,8 +91,11 @@ public final class CybercoreConfig {
     }
 
     static void setBrowserScalePercent(int percent) {
-        browserScalePercent = clampBrowserScale(percent);
-        save();
+        int clamped = clampBrowserScale(percent);
+        if (clamped != browserScalePercent) {
+            browserScalePercent = clamped;
+            save();
+        }
     }
 
     private static int clampBrowserScale(int percent) {

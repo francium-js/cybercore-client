@@ -2,10 +2,8 @@ package org.francium.cybercoreClient.client;
 
 import net.ccbluex.liquidbounce.mcef.MCEF;
 import net.ccbluex.liquidbounce.mcef.cef.MCEFBrowser;
-import org.cef.CefSettings;
 import org.cef.browser.CefBrowser;
 import org.cef.browser.CefFrame;
-import org.cef.handler.CefDisplayHandlerAdapter;
 import org.cef.handler.CefLoadHandlerAdapter;
 import org.cef.network.CefRequest;
 import org.slf4j.Logger;
@@ -18,22 +16,14 @@ public final class BrowserTextInputTracker {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("cybercore-client");
 
-    private static final String MESSAGE_PREFIX = "[cybercore-input]";
     private static final long STALE_NANOS = 4_000_000_000L;
 
     private static final Map<String, FrameState> FRAME_STATES = new ConcurrentHashMap<>();
-
-    private static boolean registered = false;
 
     private BrowserTextInputTracker() {
     }
 
     static void register() {
-        if (registered) {
-            return;
-        }
-        registered = true;
-
         MCEF.INSTANCE.getClient().addLoadHandler(new CefLoadHandlerAdapter() {
             @Override
             public void onLoadStart(CefBrowser browser, CefFrame frame, CefRequest.TransitionType transitionType) {
@@ -52,14 +42,6 @@ public final class BrowserTextInputTracker {
                 if (isOurBrowser(browser)) {
                     install(frame);
                 }
-            }
-        });
-
-        MCEF.INSTANCE.getClient().addDisplayHandler(new CefDisplayHandlerAdapter() {
-            @Override
-            public boolean onConsoleMessage(CefBrowser browser, CefSettings.LogSeverity level,
-                                            String message, String source, int line) {
-                return handleConsoleMessage(message);
             }
         });
     }
@@ -100,26 +82,19 @@ public final class BrowserTextInputTracker {
         }
     }
 
-    private static boolean handleConsoleMessage(String message) {
-        if (message == null || !message.startsWith(MESSAGE_PREFIX)) {
-            return false;
-        }
-        String payload = message.substring(MESSAGE_PREFIX.length());
-        int separator = payload.lastIndexOf(':');
+    /** One report of the watcher below: "frame:1" while a text field is focused, "frame:0" if not. */
+    static void accept(String report) {
+        int separator = report.lastIndexOf(':');
         if (separator <= 0) {
-            return true;
+            return;
         }
-        String token = payload.substring(0, separator);
-        boolean focused = "1".equals(payload.substring(separator + 1));
-
-        FrameState state = FRAME_STATES.computeIfAbsent(token, t -> new FrameState());
-        state.focused = focused;
+        FrameState state = FRAME_STATES.computeIfAbsent(report.substring(0, separator), t -> new FrameState());
+        state.focused = "1".equals(report.substring(separator + 1));
         state.lastSeenNanos = System.nanoTime();
-        return true;
     }
 
     private static String watcherScript(String token) {
-        return WATCHER_SCRIPT.formatted(jsString(token), jsString(MESSAGE_PREFIX));
+        return WATCHER_SCRIPT.formatted(jsString(token), jsString(BrowserPageBridge.textInputPrefix()));
     }
 
     private static String jsString(String s) {

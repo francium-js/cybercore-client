@@ -16,21 +16,14 @@
   "icon": "assets/cybercore-client/icon.png",
   "environment": "client",
   "entrypoints": {
-    "fabric-datagen": [
-      "org.francium.cybercoreClient.client.CybercoreClientDataGenerator"
-    ],
     "client": [
       "org.francium.cybercoreClient.client.CybercoreClientClient"
-    ],
-    "main": [
-      "org.francium.cybercoreClient.CybercoreClient"
     ],
     "modmenu": [
       "org.francium.cybercoreClient.client.CybercoreModMenu"
     ]
   },
   "mixins": [
-    "cybercore-client.mixins.json",
     {
       "config": "cybercore-client.client.mixins.json",
       "environment": "client"

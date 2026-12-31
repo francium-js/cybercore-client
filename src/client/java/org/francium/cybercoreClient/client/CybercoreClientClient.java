@@ -40,7 +40,7 @@ import org.slf4j.LoggerFactory;
  * {@code gpuFrames} (config/site toggle) - and at the same frame rate. Never one on each.
  *
  * <p>Input: clicks and hover inside a toast's reported rectangle go to the overlay browser
- * (BrowserToastRectsBridge holds the live map), everything else goes to the UI browser or the
+ * (BrowserToastRects holds the live map), everything else goes to the UI browser or the
  * screen under the cursor.
  */
 public class CybercoreClientClient implements ClientModInitializer {
@@ -77,10 +77,7 @@ public class CybercoreClientClient implements ClientModInitializer {
                 )
         );
 
-        BrowserPipelines.register();
-
-        // The overlay browser is drawn from the tail of the game's GUI extraction (see GuiMixin), so toasts stay visible over the HUD, chat, menus, the title screen
-        // and loading screens alike - and over the platform screen itself.
+        BrowserPainter.register();
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
             // The main menu is the other place the platform may open from. Key mappings never
@@ -136,13 +133,13 @@ public class CybercoreClientClient implements ClientModInitializer {
             closeBrowserQuietly(overlayBrowser);
             uiBrowser = null;
             overlayBrowser = null;
-            BrowserTexture.release();
             // Ours to call with MCEF: left running, the jcef helpers outlive the game.
             McefBootstrap.shutdown();
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            refreshDisplayScale(client);
+            refreshContentScale();
+            syncBrowserZoom();
             syncBrowserFrameRate();
             BrowserLoadGuard.tick();
             McefBootstrap.tickCookieFlush();
@@ -180,15 +177,23 @@ public class CybercoreClientClient implements ClientModInitializer {
         }
 
         ensureBrowsers();
-        if (client.gui.screen() instanceof BrowserScreen) {
-            deactivatePlatform();
-            // Outside a world this reopens the title screen by itself - vanilla setScreen(null)
-            // falls back to it whenever there is no level to return to.
-            client.gui.setScreen(null);
-        } else {
+        if (!closePlatformScreen()) {
             activatePlatform();
             client.gui.setScreen(new BrowserScreen(uiBrowser));
         }
+    }
+
+    /** @return false when there was no platform screen to close */
+    static boolean closePlatformScreen() {
+        Minecraft client = Minecraft.getInstance();
+        if (!(client.gui.screen() instanceof BrowserScreen)) {
+            return false;
+        }
+        // Outside a world this reopens the title screen by itself - vanilla setScreen(null) falls
+        // back to it whenever there is no level to return to. The screen's own teardown tells the
+        // page it is closed.
+        client.gui.setScreen(null);
+        return true;
     }
 
     private static void closeBrowserQuietly(MCEFBrowser browser) {
@@ -270,24 +275,17 @@ public class CybercoreClientClient implements ClientModInitializer {
     }
 
     private static void onBrowserBackendReady() {
-        Minecraft.getInstance().execute(() -> {
-            BrowserClientFlag.register();
-            BrowserTextInputTracker.register();
-            BrowserEscapeBridge.register();
-            BrowserScaleBridge.register();
-            BrowserConsoleLog.register();
-            BrowserCrashGuard.register();
-            BrowserToastRectsBridge.register();
-            BrowserToastForwardBridge.register();
-            BrowserAccelBridge.register();
-            registerZoomLoadHandler();
-            // Registered before the first browser exists, so even a front-end that is already
-            // down when the game starts never gets to paint Chromium's error page.
-            BrowserLoadGuard.register();
-            ensureBrowsers();
-            LOGGER.info("MCEF initialized (accelerated paint: {}). Press B to open the browser.",
-                    McefBootstrap.isAcceleratedPaint());
-        });
+        BrowserPageBridge.register();
+        BrowserClientFlag.register();
+        BrowserTextInputTracker.register();
+        BrowserCrashGuard.register();
+        registerZoomLoadHandler();
+        // Registered before the first browser exists, so even a front-end that is already
+        // down when the game starts never gets to paint Chromium's error page.
+        BrowserLoadGuard.register();
+        ensureBrowsers();
+        LOGGER.info("MCEF initialized (accelerated paint: {}, device scale: {}). Press B to open the browser.",
+                McefBootstrap.isAcceleratedPaint(), uiBrowser.deviceScale());
     }
 
     private static void ensureBrowsers() {
@@ -295,15 +293,14 @@ public class CybercoreClientClient implements ClientModInitializer {
             platformShown = false;
             // Boots straight on the platform route, permanently expanded: the very first open is
             // as instant as every later one, and state (route, scroll, forms) survives closes.
-            uiBrowser = createBrowser(platformBootUrl(), McefBootstrap.isAcceleratedPaint());
+            uiBrowser = createBrowser(platformBootUrl());
         }
         if (overlayBrowser == null) {
-            BrowserToastRectsBridge.reset();
             // Same frame path as the platform: one GPU/CPU switch for both layers, never a
             // half-and-half state. A driver that has trouble with GPU frames has it in both, so a
             // player who sees notifications freeze or vanish flips the same toggle that fixes the
             // platform.
-            overlayBrowser = createBrowser(overlayBootUrl(), McefBootstrap.isAcceleratedPaint());
+            overlayBrowser = createBrowser(overlayBootUrl());
         }
     }
 
@@ -327,42 +324,41 @@ public class CybercoreClientClient implements ClientModInitializer {
     /** Full teardown and boot of fresh browsers - for changes fixed at creation time. */
     private static void recreateBrowsers() {
         // An open screen holds a reference to the browser we are about to close.
-        Minecraft client = Minecraft.getInstance();
-        if (client.gui.screen() instanceof BrowserScreen) {
-            client.gui.setScreen(null);
-        }
-        deactivatePlatform();
+        closePlatformScreen();
         closeBrowserQuietly(uiBrowser);
         closeBrowserQuietly(overlayBrowser);
         uiBrowser = null;
         overlayBrowser = null;
-        BrowserTexture.release();
+        BrowserLoadGuard.reset();
         BrowserTextInputTracker.reset();
-        BrowserToastRectsBridge.reset();
+        BrowserToastRects.reset();
         ensureBrowsers();
     }
 
     /**
-     * The GPU/CPU frame choice from the site's settings (see BrowserAccelBridge). The path is
-     * fixed at browser creation, so a change means persisting and recreating both browsers.
+     * The GPU/CPU frame choice from the site's settings (see BrowserPageBridge). The path is fixed
+     * at browser creation, so a change means recreating both - unless this machine runs on software
+     * frames either way, as macOS does.
      */
     static void applyGpuFrames(boolean enabled) {
         if (enabled == CybercoreConfig.isAcceleratedPaintAllowed()) {
             return;
         }
         CybercoreConfig.setAcceleratedPaintAllowed(enabled);
-        LOGGER.info("GPU-shared frames switched {} from the site settings - recreating browsers.",
-                enabled ? "on" : "off");
+        boolean before = McefBootstrap.isAcceleratedPaint();
         McefBootstrap.reapplyAccelerationSupport();
-        recreateBrowsers();
+        if (McefBootstrap.isAcceleratedPaint() != before) {
+            LOGGER.info("GPU-shared frames switched {} from the site settings - recreating browsers.",
+                    enabled ? "on" : "off");
+            recreateBrowsers();
+        }
     }
 
     // ---- Toast hit-testing --------------------------------------------------------------------
     //
-    // The overlay page reports the live bounding boxes of its toasts (BrowserToastRectsBridge) in
-    // its own client coordinates, which are exactly the coordinates the mod feeds browsers as
-    // mouse positions (framebuffer pixels through the same DIP conversion). A click inside any of
-    // them belongs to a toast; everything else belongs to whatever is underneath.
+    // The overlay page reports the live bounding boxes of its toasts (BrowserToastRects) in
+    // its own client coordinates. A click inside any of them belongs to a toast; everything else
+    // belongs to whatever is underneath.
 
     /** True while the cursor sits on a toast with no browser screen open - see onCursorMove. */
     private static boolean toastHovered = false;
@@ -433,21 +429,22 @@ public class CybercoreClientClient implements ClientModInitializer {
     }
 
     static boolean isToastAtFb(int fbX, int fbY) {
-        CybercoreBrowser overlay = overlayBrowser;
-        if (overlay == null) {
-            return false;
-        }
-        return BrowserToastRectsBridge.hit(
-                overlay.toClientCoord(fbX),
-                overlay.toClientCoord(fbY));
+        double scale = pageScale();
+        return overlayBrowser != null
+                && BrowserToastRects.hit((int) Math.round(fbX / scale), (int) Math.round(fbY / scale));
     }
 
+    // GUI units to framebuffer pixels, by the ratio the game itself went the other way with. The
+    // GUI scale alone is not it: the GUI size is rounded up to whole units (see BrowserPainter).
+
     static int toFbX(double guiX) {
-        return (int) (guiX * Minecraft.getInstance().getWindow().getGuiScale());
+        Window window = Minecraft.getInstance().getWindow();
+        return (int) (guiX * window.getWidth() / window.getGuiScaledWidth());
     }
 
     static int toFbY(double guiY) {
-        return (int) (guiY * Minecraft.getInstance().getWindow().getGuiScale());
+        Window window = Minecraft.getInstance().getWindow();
+        return (int) (guiY * window.getHeight() / window.getGuiScaledHeight());
     }
 
     /** CEF's own ceiling for the windowless frame rate. */
@@ -501,114 +498,61 @@ public class CybercoreClientClient implements ClientModInitializer {
         }
     }
 
-    /**
-     * The window's content scale, cached once a tick. CybercoreBrowser reports it to Chromium as
-     * the device scale factor and converts sizes and mouse coordinates against it - a real HiDPI
-     * setup, replacing the old zoom hack that only enlarged a 1x layout and left retina displays
-     * soft.
-     */
-    private static volatile float contentScale = 1f;
+    // ---- Scale --------------------------------------------------------------------------------
 
-    /**
-     * The scale CybercoreBrowser reports to Chromium and converts sizes and mouse coordinates
-     * against. Deliberately NOT multiplied by the player's manual scale: this jcef build has no
-     * notifyScreenInfoChanged binding, so Chromium reads the device scale factor once at browser
-     * creation and never again - feeding a different value into the DIP conversion mid-life
-     * desyncs mouse coordinates from what Chromium believes and bricks the page. The player's
-     * multiplier rides on page zoom instead (see syncBrowserZoom), which does work on a live
-     * browser.
-     */
-    static float displayScale() {
-        return contentScale;
-    }
+    /** Physical pixels per logical one on the display the window is on. */
+    private static float contentScale = 1f;
 
-    /**
-     * How many framebuffer pixels one CLIENT pixel of a page covers - the device scale factor
-     * and the page zoom multiplied. Identical for both browsers by construction: the OS scale
-     * sits in the factor (DIP path) or in the zoom (everything else), the player's multiplier
-     * always in the zoom.
-     */
-    static double effectivePageScale() {
-        return (double) contentScale * CybercoreConfig.getBrowserScalePercent() / 100.0;
-    }
-
-    /**
-     * Persists the scale the player picked in the site's settings (see BrowserScaleBridge).
-     * {@link #syncBrowserZoom} picks it up on the next tick, for both browsers - toasts scale
-     * together with the platform.
-     */
-    static void applyUserBrowserScale(int percent) {
-        int clamped = Math.max(CybercoreConfig.MIN_BROWSER_SCALE_PERCENT,
-                Math.min(CybercoreConfig.MAX_BROWSER_SCALE_PERCENT, percent));
-        if (clamped == CybercoreConfig.getBrowserScalePercent()) {
-            return;
-        }
-        CybercoreConfig.setBrowserScalePercent(clamped);
-    }
-
-    private static double lastAppliedZoom = 0;
-
-    private static void refreshDisplayScale(Minecraft client) {
+    private static void refreshContentScale() {
         // Zero is how SDL reports a failure here; the last known scale is the better guess.
-        float scale = SDLVideo.SDL_GetWindowDisplayScale(client.getWindow().handle());
+        float scale = SDLVideo.SDL_GetWindowDisplayScale(Minecraft.getInstance().getWindow().handle());
         if (scale > 0f) {
             contentScale = scale;
         }
-
-        syncBrowserZoom();
     }
 
+    /** Framebuffer pixels per CSS pixel: the display's scale times the player's own multiplier. */
+    private static double pageScale() {
+        return contentScale * CybercoreConfig.getBrowserScalePercent() / 100.0;
+    }
+
+    /** NaN while the zoom the pages actually have is unknown. */
+    private static double lastAppliedZoom = Double.NaN;
+
     /**
-     * Page zoom is where the player's manual scale lives - the one scaling knob this jcef build
-     * can turn on a live browser, and it is exactly what ctrl+/- does in a desktop browser: the
-     * layout rescales, hit-testing follows, and the raster stays at the device scale, so nothing
-     * goes soft. The accelerated path additionally folds the OS scale in, since it runs Chromium
-     * at device scale 1 (see CybercoreBrowser).
+     * Page zoom carries whatever part of the page scale the browser's fixed device scale does not:
+     * the player's multiplier, and the display's scale where the browser runs at 1 or was created
+     * on another display. It is exactly what ctrl+/- does in a desktop browser - the layout
+     * rescales, hit-testing follows, and the raster keeps the window's own resolution.
      */
     private static void syncBrowserZoom() {
         if (uiBrowser == null) {
             return;
         }
-        double userScale = CybercoreConfig.getBrowserScalePercent() / 100.0;
-        // Per browser: one with true DIP scaling already carries the OS scale as its device
-        // scale factor and only needs the player's multiplier; one at scale 1 (accelerated, or
-        // software outside macOS) needs the OS scale folded in too.
-        double uiZoom = zoomFor(uiBrowser, userScale);
-        if (Math.abs(uiZoom - lastAppliedZoom) > 0.001) {
-            uiBrowser.setZoomLevel(uiZoom);
-            double overlayZoom = 0;
+        double zoom = Math.log(pageScale() / uiBrowser.deviceScale()) / Math.log(1.2);
+        if (!(Math.abs(zoom - lastAppliedZoom) <= 0.001)) {
+            uiBrowser.setZoomLevel(zoom);
             if (overlayBrowser != null) {
-                overlayZoom = zoomFor(overlayBrowser, userScale);
-                overlayBrowser.setZoomLevel(overlayZoom);
+                overlayBrowser.setZoomLevel(zoom);
             }
-            lastAppliedZoom = uiZoom;
-            LOGGER.info("Browser zoom applied: ui={} overlay={} (contentScale={}, userScale={}).",
-                    String.format("%.2f", uiZoom), String.format("%.2f", overlayZoom),
-                    contentScale, userScale);
+            lastAppliedZoom = zoom;
+            LOGGER.info("Browser zoom applied: {} (display scale {}, device scale {}, player's {}%).",
+                    String.format("%.2f", zoom), contentScale, uiBrowser.deviceScale(),
+                    CybercoreConfig.getBrowserScalePercent());
         }
     }
 
-    private static double zoomFor(CybercoreBrowser browser, double userScale) {
-        double target = browser.usesDipScaling() ? userScale : contentScale * userScale;
-        return Math.log(target) / Math.log(1.2);
-    }
-
     /**
-     * A finished load starts from Chromium's default zoom, so whatever was applied before must
-     * not be assumed anymore. Marking the default makes the next tick reapply a non-default
-     * target and costs nothing when the target is the default itself.
+     * Chromium keeps zoom per site and picks one by itself on every load, so after a load the next
+     * tick applies ours again, whatever it was.
      */
-    static void markZoomStale() {
-        lastAppliedZoom = 0;
-    }
-
     private static void registerZoomLoadHandler() {
         MCEF.INSTANCE.getClient().addLoadHandler(new org.cef.handler.CefLoadHandlerAdapter() {
             @Override
             public void onLoadEnd(org.cef.browser.CefBrowser cefBrowser,
                                   org.cef.browser.CefFrame frame, int httpStatusCode) {
                 if (isOurBrowser(cefBrowser) && frame.isMain()) {
-                    markZoomStale();
+                    lastAppliedZoom = Double.NaN;
                 }
             }
         });
@@ -655,23 +599,30 @@ public class CybercoreClientClient implements ClientModInitializer {
         }
     }
 
-    private static CybercoreBrowser createBrowser(String url, boolean acceleratedFrames) {
-        // Built by hand instead of MCEF.createBrowser, which hardwires the base class: ours is the
-        // same browser plus HiDPI and richer wheel input. shared_texture is only requested when
-        // the platform probe accepted it - CEF ignores an unsupported request silently.
-        // Both browsers run at the platform path's tempo (see frameRateFor).
-        int frameRate = frameRateFor(McefBootstrap.isAcceleratedPaint());
-        // True DIP scaling only where it is proven to work: macOS software rendering. Windows
-        // software was seen laying pages out in raw framebuffer pixels regardless of the
-        // reported factor, so everywhere else the OS scale rides on zoom instead.
-        boolean dipScaling = !acceleratedFrames && MCEFPlatform.getPlatform().isMacOS();
+    /**
+     * Built by hand instead of MCEF.createBrowser, which hardwires the base class: ours is the same
+     * browser plus HiDPI and richer wheel input.
+     */
+    private static CybercoreBrowser createBrowser(String url) {
+        // shared_texture is only requested when the platform probe accepted it - CEF ignores an
+        // unsupported request silently.
+        boolean acceleratedFrames = McefBootstrap.isAcceleratedPaint();
+        int frameRate = frameRateFor(acceleratedFrames);
+        // Read now, not on the next tick: CEF comes up before the first one, and the device scale
+        // cannot be corrected later (see CybercoreBrowser).
+        refreshContentScale();
+        // A real device scale only where it is proven to work, macOS software rendering. Windows
+        // software was seen laying pages out in raw framebuffer pixels regardless of the reported
+        // factor, and MCEF drops accelerated frames whose size is not the view's own. Everyone else
+        // runs at 1, with the display's scale in the page zoom.
+        boolean realDeviceScale = !acceleratedFrames && MCEFPlatform.getPlatform().isMacOS();
         CybercoreBrowser b = new CybercoreBrowser(
                 MCEF.INSTANCE.getClient(),
                 url,
                 true,
                 new MCEFBrowserSettings(frameRate, acceleratedFrames),
                 acceleratedFrames,
-                dipScaling
+                realDeviceScale ? contentScale : 1f
         );
         b.setCloseAllowed();
         McefBootstrap.trackBrowser(b);

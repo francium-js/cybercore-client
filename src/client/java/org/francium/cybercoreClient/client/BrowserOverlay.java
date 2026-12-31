@@ -1,10 +1,7 @@
 package org.francium.cybercoreClient.client;
 
-import com.mojang.blaze3d.platform.Window;
-import net.ccbluex.liquidbounce.mcef.cef.MCEFBrowser;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.resources.Identifier;
 
 /**
  * Draws the overlay browser - the notification layer - on top of whatever the game is currently
@@ -20,50 +17,21 @@ import net.minecraft.resources.Identifier;
  */
 public final class BrowserOverlay {
 
-    private static int lastWidth = 0;
-    private static int lastHeight = 0;
-    private static MCEFBrowser lastBrowser;
-
     private BrowserOverlay() {
     }
 
     public static void extract(GuiGraphicsExtractor graphics) {
         // Until the first resource load is over the game knows vanilla's shaders only, not the one
-        // browser frames are drawn with (see BrowserPipelines).
+        // browser frames are drawn with (see BrowserPainter).
         if (!McefBootstrap.isReady() || !Minecraft.getInstance().isGameLoadFinished()) {
             return;
         }
-        MCEFBrowser browser = CybercoreClientClient.overlayBrowser;
+        CybercoreBrowser browser = CybercoreClientClient.overlayBrowser;
         if (browser == null) {
             return;
         }
-
-        Window window = Minecraft.getInstance().getWindow();
-
-        int fbWidth = Math.max(1, window.getWidth());
-        int fbHeight = Math.max(1, window.getHeight());
-        // Also keyed on the browser itself: a replacement one starts unsized, and the window size
-        // alone would not have changed to trigger a resize.
-        if (browser != lastBrowser || fbWidth != lastWidth || fbHeight != lastHeight) {
-            browser.resize(fbWidth, fbHeight);
-            lastBrowser = browser;
-            lastWidth = fbWidth;
-            lastHeight = fbHeight;
-        }
-
-        Identifier texture = BrowserTexture.resolve(browser);
-        if (texture != null) {
-            graphics.nextStratum();
-            int scaledWidth = window.getGuiScaledWidth();
-            int scaledHeight = window.getGuiScaledHeight();
-            graphics.blit(
-                    BrowserPipelines.forBrowser(browser),
-                    texture,
-                    0, 0,
-                    0f, 0f,
-                    scaledWidth, scaledHeight,
-                    scaledWidth, scaledHeight
-            );
-        }
+        browser.fitToWindow();
+        graphics.nextStratum();
+        BrowserPainter.draw(graphics, browser);
     }
 }
