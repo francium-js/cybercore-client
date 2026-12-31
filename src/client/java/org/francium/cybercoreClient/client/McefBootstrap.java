@@ -11,6 +11,7 @@ import org.cef.browser.CefBrowser;
 import org.cef.callback.CefCompletionCallback;
 import org.cef.handler.CefLifeSpanHandlerAdapter;
 import org.cef.network.CefCookieManager;
+import org.lwjgl.sdl.SDLEvents;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -204,10 +205,9 @@ public final class McefBootstrap {
     };
 
     /**
-     * Pushes pending cookie writes to disk. Chromium batches them for up to 30 seconds, and the
-     * backend rotates the refresh token on every refresh - so a game killed from the task manager
-     * (or a PC losing power) inside that window comes back with a token the server already
-     * retired, and the player is signed out. A flush with nothing pending is a no-op.
+     * Pushes pending cookie writes to disk. Chromium batches them for up to 30 seconds, so a game
+     * killed from the task manager (or a PC losing power) soon after the player signed in would
+     * come back signed out. A flush with nothing pending is a no-op.
      */
     static void tickCookieFlush() {
         if (!isReady() || ++ticksSinceCookieFlush < COOKIE_FLUSH_INTERVAL_TICKS) {
@@ -258,7 +258,7 @@ public final class McefBootstrap {
      * pumps it once the game stops rendering. Pumping after MCEF's shutdown would not do either:
      * CefShutdown would then run from inside a callback, nested in the very loop it tears down.
      *
-     * <p>So the browsers are closed and the loop pumped here until all of them are gone, and only
+     * <p>So the browsers are closed and the loops pumped here until all of them are gone, and only
      * then is MCEF shut down. With no browsers left, {@code CefApp.dispose()} calls CefShutdown
      * directly, on this thread, outside the loop. If they do not close in time nothing changes
      * from before: shutting down with a browser still alive is exactly what must not happen.
@@ -305,6 +305,11 @@ public final class McefBootstrap {
         }
     }
 
+    /**
+     * Pumps SDL next to CEF, as every rendered frame does. On macOS the last step of a close is
+     * delivered by the native run loop, which only SDL turns: with CEF's pump alone the browsers
+     * never close and every quit sits out the whole timeout.
+     */
     private static boolean pumpUntilBrowsersClosed() {
         CefApp app = MCEF.INSTANCE.getApp().getHandle();
         long deadline = System.currentTimeMillis() + SHUTDOWN_TIMEOUT_MS;
@@ -314,6 +319,7 @@ public final class McefBootstrap {
             }
             try {
                 app.N_DoMessageLoopWork();
+                SDLEvents.SDL_PumpEvents();
                 Thread.sleep(5);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
