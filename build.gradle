@@ -111,7 +111,7 @@ jar {
 
 // Automatically copy the built (remapped) jar into the Modrinth profile's mods folder
 // after every build, so the latest mod is always installed there.
-def modrinthProfileMods = file("${System.getProperty('user.home')}/Library/Application Support/ModrinthApp/profiles/Fabulously Optimized/mods")
+def modrinthProfileMods = file("${System.getProperty('user.home')}/Library/Application Support/ModrinthApp/profiles/Fabulously Optimized (1)/mods")
 
 tasks.register('copyToProfile', Copy) {
     dependsOn tasks.named('jar')

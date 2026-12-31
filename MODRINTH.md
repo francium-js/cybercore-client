@@ -135,15 +135,18 @@ rather than merged into this mod's classes, and any of them can be replaced: a c
 
 **MCEF — Minecraft Chromium Embedded Framework**
 
-- Nested as `META-INF/jars/mcef-3.3.0-26.1.jar`
+- Nested as `META-INF/jars/mcef-3.5.0-26.3.jar`
 - Copyright © 2025 CCBlueX, copyright © 2023 CinemaMod Group
 - Licensed under the **GNU Lesser General Public License, version 2.1**. The full license text travels
   with the nested jar as `LICENSE_mcef`.
-- Complete corresponding source: <https://github.com/CCBlueX/mcef> — branch `26.1`, released as
-  `com.github.CCBlueX:mcef:3.3.0-26.1` via [JitPack](https://jitpack.io).
-- MCEF is used as a library and is **not modified** by this project. It embeds java-cef / CEF /
-  Chromium, which carry their own BSD-style licenses; those notices ship inside the MCEF jar. MCEF
-  downloads the Chromium runtime itself on first launch.
+- Complete corresponding source: <https://github.com/CCBlueX/mcef> — branch `26.3`, released as
+  `com.github.CCBlueX:mcef:3.5.0-26.3` via [JitPack](https://jitpack.io).
+- MCEF is used as a library, and the nested jar is the upstream build as published. While the game
+  runs, this mod patches one of its classes in memory, adding two fixes for GPU-shared frames on
+  Windows that upstream made later, in commit `da88500`. The patch is skipped where a replacement
+  MCEF does not match it. MCEF embeds java-cef / CEF / Chromium, which carry their own BSD-style
+  licenses; those notices ship inside the MCEF jar. MCEF downloads the Chromium runtime itself on
+  first launch.
 
 Libraries MCEF compiles against but does not ship, nested here so one file is enough to install:
 
@@ -152,7 +155,7 @@ Libraries MCEF compiles against but does not ship, nested here so one file is en
 | [OkHttp](https://square.github.io/okhttp/)           | 4.12.0  | Apache-2.0   |
 | [Okio](https://square.github.io/okio/)               | 3.6.0   | Apache-2.0   |
 | [Kotlin standard library](https://kotlinlang.org/)   | 1.9.10  | Apache-2.0   |
-| [LWJGL EGL bindings](https://www.lwjgl.org/)         | 3.4.1   | BSD-3-Clause |
+| [LWJGL EGL bindings](https://www.lwjgl.org/)         | 3.4.3   | BSD-3-Clause |
 
 The same notice ships inside the jar as `THIRD-PARTY.md`. CyberCore Client is not affiliated with,
 endorsed by, or a product of CCBlueX, the CinemaMod Group, or the Chromium project.
@@ -211,10 +214,12 @@ jar, окремо встановлювати не треба. Тільки кл�
 
 Код самого мода — під **MIT**. У jar вкладені (незміненими, окремими jar-файлами в `META-INF/jars/`):
 **MCEF** © 2025 CCBlueX, © 2023 CinemaMod Group під **LGPL-2.1** (повний текст ліцензії — у самому
-вкладеному jar як `LICENSE_mcef`, вихідний код — <https://github.com/CCBlueX/mcef>, гілка `26.1`,
-версія `3.3.0-26.1`), а також OkHttp, Okio і Kotlin stdlib (Apache-2.0) і LWJGL EGL (BSD-3-Clause).
-MCEF не модифікований і використовується як бібліотека; його можна замінити своєю збіркою, поклавши її
-окремо в `mods/` — такий файл має пріоритет над вкладеним. Той самий перелік їде в jar як
+вкладеному jar як `LICENSE_mcef`, вихідний код — <https://github.com/CCBlueX/mcef>, гілка `26.3`,
+версія `3.5.0-26.3`), а також OkHttp, Okio і Kotlin stdlib (Apache-2.0) і LWJGL EGL (BSD-3-Clause).
+MCEF використовується як бібліотека, вкладений jar — оригінальна збірка авторів. Під час гри мод
+виправляє в пам'яті один його клас: додає два пізніші виправлення авторів (коміт `da88500`) для
+GPU-кадрів на Windows. MCEF можна замінити своєю збіркою, поклавши її окремо в `mods/` — такий файл
+має пріоритет над вкладеним. Той самий перелік їде в jar як
 `THIRD-PARTY.md`. Проєкт не пов'язаний із CCBlueX, CinemaMod Group чи Chromium і ними не схвалений.
 
 </details>

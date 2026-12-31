@@ -37,7 +37,7 @@ final class BrowserTexture extends AbstractTexture {
         MCEFRenderer renderer = browser.getRenderer();
         if (!renderer.isAccelerated()) {
             // The unpainted flag is only ever cleared by the software paint path (checked against
-            // MCEF 3.3.0 bytecode), so it must not gate accelerated frames - there it would stay
+            // MCEF 3.5.0 sources), so it must not gate accelerated frames - there it would stay
             // true forever and blank the browser.
             return renderer.isUnpainted() ? null : browser.getTextureLocation();
         }

@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Cursor movement straight from GLFW's callback, before Minecraft decides what to do with it.
+ * Cursor movement straight from the window's motion event, before Minecraft decides what to do with it.
  *
  * <p>Vanilla forwards movement to the open screen from {@code handleAccumulatedMovement}, behind
  * {@code Minecraft.isWindowActive()} and once per frame. Clicks and keys take other paths, so when
@@ -20,7 +20,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class MouseHandlerMixin {
 
     @Inject(method = "onMove", at = @At("HEAD"))
-    private void cybercore$onCursorMove(long windowHandle, double x, double y, CallbackInfo info) {
+    private void cybercore$onCursorMove(long windowHandle, double x, double y,
+                                        double relativeX, double relativeY, CallbackInfo info) {
         CybercoreClientClient.onCursorMove(windowHandle, x, y);
     }
 }

@@ -9,14 +9,14 @@ import net.minecraft.resources.Identifier;
 /**
  * Draws the overlay browser - the notification layer - on top of whatever the game is currently
  * showing: the HUD, chat, any menu, the title screen, loading screens, and the platform screen
- * itself. Hooked from the tail of {@code GameRenderer.extractGui} (see GameRendererMixin), after
+ * itself. Hooked from the tail of {@code Gui.extractRenderState} (see GuiMixin), after
  * everything vanilla has been extracted, in a stratum of its own: a notification is never hidden
  * behind the thing the player happens to be looking at.
  *
  * <p>This browser hosts nothing but layers meant to float over the world, so there is no gate to
  * keep: whatever its texture holds is drawn over transparency, and the worst a stale frame can
- * show is an outdated toast. It shares the platform's frame path, so on the GPU path it shares
- * MCEF's silent frame drops as well - one toggle switches both layers to software.
+ * show is an outdated toast. It shares the platform's frame path, and with it
+ * whatever trouble a driver has with GPU frames - one toggle switches both layers to software.
  */
 public final class BrowserOverlay {
 
@@ -28,7 +28,9 @@ public final class BrowserOverlay {
     }
 
     public static void extract(GuiGraphicsExtractor graphics) {
-        if (!McefBootstrap.isReady()) {
+        // Until the first resource load is over the game knows vanilla's shaders only, not the one
+        // browser frames are drawn with (see BrowserPipelines).
+        if (!McefBootstrap.isReady() || !Minecraft.getInstance().isGameLoadFinished()) {
             return;
         }
         MCEFBrowser browser = CybercoreClientClient.overlayBrowser;
@@ -51,12 +53,11 @@ public final class BrowserOverlay {
 
         Identifier texture = BrowserTexture.resolve(browser);
         if (texture != null) {
-            BrowserScreen.applyBgraSwizzle(browser);
             graphics.nextStratum();
             int scaledWidth = window.getGuiScaledWidth();
             int scaledHeight = window.getGuiScaledHeight();
             graphics.blit(
-                    BrowserScreen.renderPipelineFor(browser),
+                    BrowserPipelines.forBrowser(browser),
                     texture,
                     0, 0,
                     0f, 0f,

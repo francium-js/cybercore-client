@@ -45,9 +45,9 @@ final class BrowserEscapeBridge {
     private static void closeBrowserScreen() {
         Minecraft client = Minecraft.getInstance();
         client.execute(() -> {
-            if (client.screen instanceof BrowserScreen) {
+            if (client.gui.screen() instanceof BrowserScreen) {
                 CybercoreClientClient.deactivatePlatform();
-                client.setScreen(null);
+                client.gui.setScreen(null);
             }
         });
     }

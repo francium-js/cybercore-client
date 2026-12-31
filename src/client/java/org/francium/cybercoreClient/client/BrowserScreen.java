@@ -1,28 +1,20 @@
 package org.francium.cybercoreClient.client;
 
-import com.mojang.blaze3d.opengl.GlStateManager;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.ccbluex.liquidbounce.mcef.cef.MCEFBrowser;
-import net.ccbluex.liquidbounce.mcef.cef.MCEFRenderer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import org.lwjgl.glfw.GLFW;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL33;
 
 import java.lang.reflect.Field;
 
 public class BrowserScreen extends Screen {
 
     private static final int MOUSE_BUTTON_BITS = 16 | 32 | 64;
-    private static final int KEYBOARD_MOD_BITS =
-            GLFW.GLFW_MOD_SHIFT | GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_ALT | GLFW.GLFW_MOD_SUPER;
     private static final Field BTN_MASK_FIELD = resolveBtnMaskField();
 
     private static Field resolveBtnMaskField() {
@@ -34,43 +26,6 @@ public class BrowserScreen extends Screen {
             return null;
         }
     }
-
-    static RenderPipeline renderPipelineFor(MCEFBrowser browser) {
-        return browser.getRenderer().isTransparent() && usePremultipliedAlpha
-                ? RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA
-                : RenderPipelines.GUI_TEXTURED;
-    }
-
-    /**
-     * Corrects the channel order of accelerated frames, which CEF hands over as BGRA while MCEF
-     * imports them as RGBA8. Vanilla's GUI pipeline samples straight through, so the swap is set on
-     * the texture rather than in a shader - and re-applied every frame, because nothing guarantees
-     * the parameter survives whoever else touches the texture in between.
-     */
-    static void applyBgraSwizzle(MCEFBrowser browser) {
-        MCEFRenderer renderer = browser.getRenderer();
-        if (!renderer.isBGRA()) {
-            return;
-        }
-        int textureId = renderer.getTextureId();
-        if (textureId == 0) {
-            return;
-        }
-        int previous = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-        GlStateManager._bindTexture(textureId);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL33.GL_TEXTURE_SWIZZLE_R,
-                swizzleBgra ? GL11.GL_BLUE : GL11.GL_RED);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL33.GL_TEXTURE_SWIZZLE_B,
-                swizzleBgra ? GL11.GL_RED : GL11.GL_BLUE);
-        // Put back whatever was bound: this runs mid-extraction, in the middle of someone else's
-        // state. Restoring through GlStateManager keeps its cache honest about the real binding.
-        GlStateManager._bindTexture(previous);
-    }
-
-    /** Which way round the channels come out has differed by driver; the config file decides. */
-    private static final boolean swizzleBgra = CybercoreConfig.isSwapRedBlue();
-
-    private static final boolean usePremultipliedAlpha = true;
 
     private final CybercoreBrowser browser;
 
@@ -109,7 +64,7 @@ public class BrowserScreen extends Screen {
     }
 
     /**
-     * Cursor movement, in framebuffer pixels, straight from the GLFW callback (see
+     * Cursor movement, in framebuffer pixels, straight from the motion event (see
      * MouseHandlerMixin) - the game's own per-frame delivery is not dependable enough for hover.
      * While a button is held the move follows the press, drag semantics rather than hover.
      */
@@ -131,6 +86,10 @@ public class BrowserScreen extends Screen {
         BrowserTextInputTracker.install(browser);
 
         browser.setFocus(true);
+
+        // SDL raises character events only while text input is on, and the game turns it on just for
+        // its own text fields. The game turns it off again itself when the screen goes away.
+        minecraft.textInputManager().startTextInput(this);
     }
 
     @Override
@@ -141,8 +100,7 @@ public class BrowserScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         Identifier texture = BrowserTexture.resolve(browser);
         if (texture != null) {
-            applyBgraSwizzle(browser);
-            g.blit(renderPipelineFor(browser), texture, 0, 0, 0f, 0f, width, height, width, height);
+            g.blit(BrowserPipelines.forBrowser(browser), texture, 0, 0, 0f, 0f, width, height, width, height);
         }
     }
 
@@ -154,13 +112,13 @@ public class BrowserScreen extends Screen {
         return (int) (guiY * minecraft.getWindow().getGuiScale());
     }
 
-    private void setKeyboardModifiers(int glfwModifiers) {
+    private void setKeyboardModifiers(int sdlModifiers) {
         if (BTN_MASK_FIELD == null) {
             return;
         }
         try {
             int current = BTN_MASK_FIELD.getInt(browser);
-            int updated = (current & MOUSE_BUTTON_BITS) | (glfwModifiers & KEYBOARD_MOD_BITS);
+            int updated = (current & MOUSE_BUTTON_BITS) | SdlModifiers.forCef(sdlModifiers);
             BTN_MASK_FIELD.setInt(browser, updated);
         } catch (IllegalAccessException ignored) {
         }
@@ -197,30 +155,11 @@ public class BrowserScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         // Both axes and the live modifiers: two-finger horizontal panning arrives as scrollX, and
         // touchpad pinch-zoom arrives as ctrl+wheel - dropping either kills the gesture. Queried
-        // from GLFW directly because the scroll callback itself carries no modifier state, and
+        // from SDL directly because the scroll event itself carries no modifier state, and
         // Minecraft's own helpers remap ctrl to cmd on macOS, which the page must not see.
         browser.sendMouseWheel(toBrowserX(mouseX), toBrowserY(mouseY),
-                scrollX, scrollY, currentGlfwModifiers());
+                scrollX, scrollY, SdlModifiers.currentForCef());
         return true;
-    }
-
-    private int currentGlfwModifiers() {
-        long handle = minecraft.getWindow().handle();
-        int mods = 0;
-        if (keyHeld(handle, GLFW.GLFW_KEY_LEFT_SHIFT) || keyHeld(handle, GLFW.GLFW_KEY_RIGHT_SHIFT)) {
-            mods |= GLFW.GLFW_MOD_SHIFT;
-        }
-        if (keyHeld(handle, GLFW.GLFW_KEY_LEFT_CONTROL) || keyHeld(handle, GLFW.GLFW_KEY_RIGHT_CONTROL)) {
-            mods |= GLFW.GLFW_MOD_CONTROL;
-        }
-        if (keyHeld(handle, GLFW.GLFW_KEY_LEFT_ALT) || keyHeld(handle, GLFW.GLFW_KEY_RIGHT_ALT)) {
-            mods |= GLFW.GLFW_MOD_ALT;
-        }
-        return mods;
-    }
-
-    private static boolean keyHeld(long window, int key) {
-        return GLFW.glfwGetKey(window, key) == GLFW.GLFW_PRESS;
     }
 
     private boolean closesBrowser(KeyEvent event) {
@@ -238,34 +177,37 @@ public class BrowserScreen extends Screen {
         forwardedBrowserKey = CybercoreClientClient.matchesBrowserKey(event);
         // Escape is normally the page's call (see BrowserEscapeBridge); on the blank fallback page
         // there is no app to ask.
-        if (event.key() == GLFW.GLFW_KEY_ESCAPE && BrowserLoadGuard.isParked(browser)) {
+        if (event.isEscape() && BrowserLoadGuard.isParked(browser)) {
             onClose();
             return true;
         }
         // Not forwarded: ours also retries the real site when parked on the blank fallback page.
         // Plain F5 is an ordinary reload, so only changed chunks are fetched; ctrl+F5 wipes the
         // browser-side cache first.
-        if (event.key() == GLFW.GLFW_KEY_F5) {
-            if ((event.modifiers() & GLFW.GLFW_MOD_CONTROL) != 0) {
+        if (event.key() == InputConstants.KEY_F5) {
+            if (event.hasControlDown()) {
                 CybercoreClientClient.hardReloadBrowser();
             } else {
                 CybercoreClientClient.reloadBrowser();
             }
             return true;
         }
-        browser.sendKeyPress(event.key(), event.scancode(), event.modifiers());
+        if (browser.runEditShortcut(event)) {
+            return true;
+        }
+        browser.sendKeyPress(event.key(), event.keycode(), SdlModifiers.forCef(event.modifiers()));
         sendEnterAsCharacter(event);
         return true;
     }
 
     /**
-     * Chromium inserts a line break on the character event, and GLFW raises no character callback
+     * Chromium inserts a line break on the character event, and SDL raises no text input event
      * for Enter - so Minecraft never calls {@code charTyped} for it and CEF only saw the key-down.
      * Single-line inputs drop the carriage return themselves, so this needs no multiline check.
      */
     private void sendEnterAsCharacter(KeyEvent event) {
-        if (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER) {
-            browser.sendKeyTyped('\r', event.modifiers());
+        if (event.isConfirmation()) {
+            browser.sendEnterTyped(SdlModifiers.forCef(event.modifiers()));
         }
     }
 
@@ -275,7 +217,7 @@ public class BrowserScreen extends Screen {
             return true;
         }
         forwardedBrowserKey = false;
-        browser.sendKeyRelease(event.key(), event.scancode(), event.modifiers());
+        browser.sendKeyRelease(event.key(), event.keycode(), SdlModifiers.forCef(event.modifiers()));
         return true;
     }
 
@@ -287,7 +229,7 @@ public class BrowserScreen extends Screen {
         }
         int cp = event.codepoint();
         if (cp < Character.MIN_SUPPLEMENTARY_CODE_POINT) {
-            browser.sendKeyTyped((char) cp, 0);
+            browser.sendKeyTyped(cp);
         }
         return true;
     }

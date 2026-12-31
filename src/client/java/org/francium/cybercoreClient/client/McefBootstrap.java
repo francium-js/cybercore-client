@@ -138,8 +138,8 @@ public final class McefBootstrap {
     }
 
     private static void resolveAccelerationSupport() {
-        // The config gates the GPU path: MCEF can lose a shared frame silently mid-import, and
-        // some machines are better off on software frames (see CybercoreConfig for the story).
+        // The config gates the GPU path: sharing frames depends on the driver, and some machines
+        // are better off on software ones (see CybercoreConfig).
         if (!CybercoreConfig.isAcceleratedPaintAllowed()) {
             LOGGER.info("GPU-shared browser frames are disabled by config; using software frames.");
             acceleratedPaint = false;
@@ -155,11 +155,10 @@ public final class McefBootstrap {
             return;
         }
 
-        // macOS hands the frame over as a GL_TEXTURE_RECTANGLE, which vanilla's GUI blit cannot
-        // sample; consuming it would need a custom pipeline we do not ship.
+        // MCEF can share frames on macOS too, but true HiDPI is proven there on software frames
+        // only: the accelerated path's frame filter chokes on a scale factor (see CybercoreBrowser).
         if (support.isSupported() && MCEFPlatform.getPlatform().isMacOS()) {
-            LOGGER.info("macOS offers GPU-shared frames as a rectangle texture, which our GUI "
-                    + "pipeline cannot sample; staying on software frames.");
+            LOGGER.info("GPU-shared browser frames are not used on macOS; using software frames.");
             acceleratedPaint = false;
             return;
         }

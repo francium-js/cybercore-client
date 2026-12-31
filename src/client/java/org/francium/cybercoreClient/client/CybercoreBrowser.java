@@ -1,14 +1,18 @@
 package org.francium.cybercoreClient.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.ccbluex.liquidbounce.mcef.MCEFPlatform;
 import net.ccbluex.liquidbounce.mcef.cef.MCEFBrowser;
 import net.ccbluex.liquidbounce.mcef.cef.MCEFBrowserSettings;
 import net.ccbluex.liquidbounce.mcef.cef.MCEFClient;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.input.KeyEvent;
 import org.cef.browser.CefBrowser;
+import org.cef.browser.CefFrame;
+import org.cef.event.CefKeyEvent;
 import org.cef.event.CefMouseWheelEvent;
 import org.cef.handler.CefScreenInfo;
-import org.lwjgl.glfw.GLFW;
+import org.lwjgl.sdl.SDLKeyboard;
 
 import java.awt.Rectangle;
 
@@ -103,26 +107,80 @@ final class CybercoreBrowser extends MCEFBrowser {
      * sees the ctrl - while two-finger horizontal panning arrives as scrollX, which the
      * single-axis overload drops on the floor. The event struct has one delta, so the horizontal
      * axis rides the web's own convention of shift+wheel meaning sideways.
+     *
+     * <p>Its sign is flipped on the way: SDL counts scrolling to the right as positive, Chromium
+     * scrolling to the left.
+     *
+     * @param modifiers already converted by {@link SdlModifiers}
      */
-    void sendMouseWheel(int mouseX, int mouseY, double scrollX, double scrollY, int glfwModifiers) {
+    void sendMouseWheel(int mouseX, int mouseY, double scrollX, double scrollY, int modifiers) {
         int x = toDip(mouseX);
         int y = toDip(mouseY);
         if (scrollY != 0) {
-            sendWheel(x, y, scrollY, glfwModifiers);
+            sendWheel(x, y, scrollY, modifiers);
         }
         if (scrollX != 0) {
-            sendWheel(x, y, scrollX, glfwModifiers | GLFW.GLFW_MOD_SHIFT);
+            sendWheel(x, y, -scrollX, modifiers | SdlModifiers.SHIFT);
         }
     }
 
     /** MCEF's feel adjustments, replicated: mac deltas pass through, mouse wheels get snapped. */
-    private void sendWheel(int x, int y, double amount, int glfwModifiers) {
+    private void sendWheel(int x, int y, double amount, int modifiers) {
         if (!MCEFPlatform.getPlatform().isMacOS()) {
             amount = amount < 0 ? Math.floor(amount) : Math.ceil(amount);
             amount *= 3;
         }
         sendMouseWheelEvent(new CefMouseWheelEvent(
-                CefMouseWheelEvent.WHEEL_UNIT_SCROLL, x, y, amount, glfwModifiers));
+                CefMouseWheelEvent.WHEEL_UNIT_SCROLL, x, y, amount, modifiers));
+    }
+
+    /** Enter as a character, with the modifiers MCEF's own overload no longer takes. */
+    void sendEnterTyped(int modifiers) {
+        sendKeyEvent(new CefKeyEvent(CefKeyEvent.KEY_TYPE, '\r', '\r', modifiers));
+    }
+
+    /**
+     * Copy, paste and the rest on a Windows machine whose active layout has no Latin letters.
+     *
+     * <p>JCEF finds out which key was pressed by looking its Latin letter up in the active layout.
+     * A Ukrainian one has no "v" to find, so Chromium is told that no key at all went down and
+     * ctrl+V does nothing. The commands themselves are still there to be called directly.
+     *
+     * @return true when the shortcut was handled here and must not be forwarded as a key
+     */
+    boolean runEditShortcut(KeyEvent event) {
+        if (!MCEFPlatform.getPlatform().isWindows()
+                || !event.hasControlDown() || event.hasAltDown()
+                || !isTypedInNonLatinScript(event)) {
+            return false;
+        }
+        CefFrame frame = getFocusedFrame();
+        if (frame == null) {
+            return false;
+        }
+        switch (event.keycode()) {
+            case InputConstants.KEYCODE_C -> frame.copy();
+            case InputConstants.KEYCODE_V -> frame.paste();
+            case InputConstants.KEYCODE_X -> frame.cut();
+            case InputConstants.KEYCODE_A -> frame.selectAll();
+            case InputConstants.KEYCODE_Y -> frame.redo();
+            case InputConstants.KEYCODE_Z -> {
+                if (event.hasShiftDown()) {
+                    frame.redo();
+                } else {
+                    frame.undo();
+                }
+            }
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Key events always name a Latin letter; asking for the scancode gives the layout's own. */
+    private static boolean isTypedInNonLatinScript(KeyEvent event) {
+        return SDLKeyboard.SDL_GetKeyFromScancode(event.key(), (short) 0, false) > 0x7F;
     }
 
     @Override

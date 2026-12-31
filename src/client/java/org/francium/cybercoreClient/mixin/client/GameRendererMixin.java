@@ -1,10 +1,7 @@
 package org.francium.cybercoreClient.mixin.client;
 
-import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.client.DeltaTracker;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.GameRenderer;
-import org.francium.cybercoreClient.client.BrowserOverlay;
 import org.francium.cybercoreClient.client.McefBootstrap;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -16,13 +13,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * {@code doMessageLoopWork} empty, so nothing pumps CEF unless we do.
  *
  * <p>It has to be here rather than on a tick: CEF paints back on whichever thread runs the loop,
- * and MCEF's paint handlers talk to OpenGL with no thread hop.
+ * and MCEF's paint handlers upload to the GPU with no thread hop.
+ *
+ * <p>The game builds a frame in two steps, {@code extract} and then {@code render}, and the GUI
+ * holds on to the browser's texture view from one to the other. A paint after a resize closes that
+ * view, so the loop must never be pumped between the two - only before the first and after the last.
  */
 @Mixin(GameRenderer.class)
 public class GameRendererMixin {
 
-    @Inject(method = "render", at = @At("HEAD"))
-    private void cybercore$pumpCef(DeltaTracker deltaTracker, boolean renderLevel, CallbackInfo info) {
+    @Inject(method = "extract", at = @At("HEAD"))
+    private void cybercore$pumpCef(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo info) {
         McefBootstrap.pumpMessageLoop();
     }
 
@@ -34,20 +35,7 @@ public class GameRendererMixin {
      * side of the frame halves both effects; an empty pump costs microseconds.
      */
     @Inject(method = "render", at = @At("TAIL"))
-    private void cybercore$pumpCefTail(DeltaTracker deltaTracker, boolean renderLevel, CallbackInfo info) {
+    private void cybercore$pumpCefTail(CallbackInfo info) {
         McefBootstrap.pumpMessageLoop();
-    }
-
-    /**
-     * {@code extractGui} is the one funnel every piece of 2D the game shows passes through - HUD,
-     * chat, menu screens, the title screen, loading screens and the resource-pack overlay - and
-     * its tail is past them all, so the browser's transparent notification layer lands on top of
-     * each of them (see BrowserOverlay).
-     */
-    @Inject(method = "extractGui", at = @At("TAIL"))
-    private void cybercore$extractBrowserLayer(DeltaTracker deltaTracker, boolean renderGui,
-                                               boolean renderOverlay, CallbackInfo info,
-                                               @Local GuiGraphicsExtractor graphics) {
-        BrowserOverlay.extract(graphics);
     }
 }

@@ -5,7 +5,9 @@
   "compatibilityLevel": "JAVA_25",
   "client": [
     "GameRendererMixin",
-    "MouseHandlerMixin"
+    "GuiMixin",
+    "MouseHandlerMixin",
+    "WindowsAcceleratedPaintBackendMixin"
   ],
   "injectors": {
     "defaultRequire": 1

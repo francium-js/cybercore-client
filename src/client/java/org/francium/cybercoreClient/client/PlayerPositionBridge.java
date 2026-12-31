@@ -2,7 +2,7 @@ package org.francium.cybercoreClient.client;
 
 import net.ccbluex.liquidbounce.mcef.cef.MCEFBrowser;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.phys.Vec3;
@@ -20,7 +20,7 @@ public final class PlayerPositionBridge {
     }
 
     static void register() {
-        LevelRenderEvents.END_EXTRACTION.register(context -> {
+        LevelExtractionEvents.END_EXTRACTION.register(context -> {
             if (!CybercoreServer.isConnected()) return;
 
             LocalPlayer player = Minecraft.getInstance().player;

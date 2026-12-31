@@ -1,6 +1,7 @@
 package org.francium.cybercoreClient.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.Monitor;
 import com.mojang.blaze3d.platform.Window;
 import net.ccbluex.liquidbounce.mcef.MCEF;
 import net.ccbluex.liquidbounce.mcef.MCEFPlatform;
@@ -18,8 +19,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.resources.Identifier;
-import org.lwjgl.glfw.GLFW;
-import org.lwjgl.system.MemoryStack;
+import org.lwjgl.sdl.SDLVideo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -70,15 +70,16 @@ public class CybercoreClientClient implements ClientModInitializer {
         browserKey = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping(
                         "key.cybercore.browser",
-                        InputConstants.Type.KEYSYM,
-                        GLFW.GLFW_KEY_B,
+                        InputConstants.Type.KEYBOARD,
+                        InputConstants.KEY_B,
                         KeyMapping.Category.register(
                                 Identifier.fromNamespaceAndPath("cybercore-client", "cybercore"))
                 )
         );
 
-        // The overlay browser is drawn from the tail of GameRenderer's GUI extraction (see
-        // GameRendererMixin), so toasts stay visible over the HUD, chat, menus, the title screen
+        BrowserPipelines.register();
+
+        // The overlay browser is drawn from the tail of the game's GUI extraction (see GuiMixin), so toasts stay visible over the HUD, chat, menus, the title screen
         // and loading screens alike - and over the platform screen itself.
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
@@ -152,7 +153,7 @@ public class CybercoreClientClient implements ClientModInitializer {
             // container, quitting to the menu. The flag only drives the page's sounds and
             // refetches now - visibility is the mod's own draw decision - but stale "open"
             // would keep the platform's music playing under the game.
-            if (!(client.screen instanceof BrowserScreen)) {
+            if (!(client.gui.screen() instanceof BrowserScreen)) {
                 deactivatePlatform();
             }
 
@@ -179,14 +180,14 @@ public class CybercoreClientClient implements ClientModInitializer {
         }
 
         ensureBrowsers();
-        if (client.screen instanceof BrowserScreen) {
+        if (client.gui.screen() instanceof BrowserScreen) {
             deactivatePlatform();
             // Outside a world this reopens the title screen by itself - vanilla setScreen(null)
             // falls back to it whenever there is no level to return to.
-            client.setScreen(null);
+            client.gui.setScreen(null);
         } else {
             activatePlatform();
-            client.setScreen(new BrowserScreen(uiBrowser));
+            client.gui.setScreen(new BrowserScreen(uiBrowser));
         }
     }
 
@@ -299,9 +300,9 @@ public class CybercoreClientClient implements ClientModInitializer {
         if (overlayBrowser == null) {
             BrowserToastRectsBridge.reset();
             // Same frame path as the platform: one GPU/CPU switch for both layers, never a
-            // half-and-half state. On the GPU path this layer inherits MCEF's silent shared-frame
-            // drops too, so a player who sees notifications freeze or vanish flips the same
-            // toggle that fixes the platform.
+            // half-and-half state. A driver that has trouble with GPU frames has it in both, so a
+            // player who sees notifications freeze or vanish flips the same toggle that fixes the
+            // platform.
             overlayBrowser = createBrowser(overlayBootUrl(), McefBootstrap.isAcceleratedPaint());
         }
     }
@@ -327,8 +328,8 @@ public class CybercoreClientClient implements ClientModInitializer {
     private static void recreateBrowsers() {
         // An open screen holds a reference to the browser we are about to close.
         Minecraft client = Minecraft.getInstance();
-        if (client.screen instanceof BrowserScreen) {
-            client.setScreen(null);
+        if (client.gui.screen() instanceof BrowserScreen) {
+            client.gui.setScreen(null);
         }
         deactivatePlatform();
         closeBrowserQuietly(uiBrowser);
@@ -367,7 +368,7 @@ public class CybercoreClientClient implements ClientModInitializer {
     private static boolean toastHovered = false;
 
     /**
-     * Hover, fed by the raw GLFW cursor callback (see MouseHandlerMixin) instead of the screen's
+     * Hover, fed by the raw cursor motion event (see MouseHandlerMixin) instead of the screen's
      * own {@code mouseMoved}, which the game only delivers once a frame and only while it counts
      * the window as active.
      *
@@ -389,7 +390,7 @@ public class CybercoreClientClient implements ClientModInitializer {
         int fbX = (int) (windowX * window.getWidth() / Math.max(1, window.getScreenWidth()));
         int fbY = (int) (windowY * window.getHeight() / Math.max(1, window.getScreenHeight()));
 
-        if (client.screen instanceof BrowserScreen screen) {
+        if (client.gui.screen() instanceof BrowserScreen screen) {
             // The screen routes between both layers itself, hover state included.
             toastHovered = false;
             screen.cursorMoved(fbX, fbY);
@@ -460,7 +461,7 @@ public class CybercoreClientClient implements ClientModInitializer {
      */
     private static final int SOFTWARE_MAX_FPS = 60;
 
-    /** Used until GLFW reports a real refresh rate for the current monitor. */
+    /** Used until SDL reports a real refresh rate for the current monitor. */
     private static final int FALLBACK_BROWSER_FPS = 60;
 
     private static int lastAppliedFrameRate;
@@ -472,11 +473,17 @@ public class CybercoreClientClient implements ClientModInitializer {
      */
     private static int frameRateFor(boolean acceleratedFrames) {
         int pathCap = acceleratedFrames ? MAX_BROWSER_FPS : SOFTWARE_MAX_FPS;
-        int refreshRate = Minecraft.getInstance().getWindow().getRefreshRate();
+        int refreshRate = monitorRefreshRate();
         if (refreshRate <= 0) {
             return Math.min(FALLBACK_BROWSER_FPS, pathCap);
         }
         return Math.min(refreshRate, pathCap);
+    }
+
+    /** Rounded, since the usual 59.94 Hz is a 60 Hz monitor; 0 while the monitor is unknown. */
+    private static int monitorRefreshRate() {
+        Monitor monitor = Minecraft.getInstance().getWindow().findBestMonitor();
+        return monitor == null ? 0 : Math.round(monitor.currentMode().getRefreshRate());
     }
 
     /** Reapplies only when the window lands on a monitor with a different refresh rate. */
@@ -542,14 +549,10 @@ public class CybercoreClientClient implements ClientModInitializer {
     private static double lastAppliedZoom = 0;
 
     private static void refreshDisplayScale(Minecraft client) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            var sx = stack.mallocFloat(1);
-            var sy = stack.mallocFloat(1);
-            GLFW.glfwGetWindowContentScale(client.getWindow().handle(), sx, sy);
-            float scale = sx.get(0);
-            if (scale > 0f) {
-                contentScale = scale;
-            }
+        // Zero is how SDL reports a failure here; the last known scale is the better guess.
+        float scale = SDLVideo.SDL_GetWindowDisplayScale(client.getWindow().handle());
+        if (scale > 0f) {
+            contentScale = scale;
         }
 
         syncBrowserZoom();

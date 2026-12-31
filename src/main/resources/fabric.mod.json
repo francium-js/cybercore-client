@@ -38,8 +38,8 @@
   ],
   "depends": {
     "fabricloader": ">=${loader_version}",
-    "fabric-api": "*",
-    "mcef": ">=3.3.0-26.1",
+    "fabric-api": ">=0.158.0",
+    "mcef": ">=3.5.0-26.3",
     "minecraft": "${minecraft_version}"
   },
   "suggests": {
