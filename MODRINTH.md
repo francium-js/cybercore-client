@@ -59,8 +59,11 @@ web app, so the web UI can render on top of the world and react to what happens 
   logged as a warning.
 - **Configurable base URL** — set it in-game through [Mod Menu](https://modrinth.com/mod/modmenu).
   Defaults to `https://mc-cybercore.space`, stored in `config/cybercore-client.properties`.
-- **Update Cache button** — one click clears the page's Cache Storage and service workers and reloads,
-  which saves a lot of pain while developing the web side.
+- **The site is downloaded up front** — every time Minecraft starts, the browser brings its local copy
+  of the site up to date: pages, images, sounds, fonts. From then on it runs from that copy instead of
+  fetching the site piece by piece in the middle of a game.
+- **Update Cache button** — downloads the whole site anew and opens the fresh version. **Ctrl+F5** in the
+  browser does the same; plain **F5** only reloads the page.
 - **Per-profile browser data** — the Chromium cache lives in `cybercore-browser/` inside the game
   directory, so every launcher profile keeps its own browser session.
 - **Display-aware rendering** — browser zoom follows the OS content scale (HiDPI / Retina safe) and the
@@ -196,7 +199,11 @@ CyberCore, щоб веб-інтерфейс міг малюватися пове
   ванільних і чужих серверах мод неактивний.
 - **Налаштовуваний base URL** — через [Mod Menu](https://modrinth.com/mod/modmenu). За замовчуванням
   `https://mc-cybercore.space`, зберігається в `config/cybercore-client.properties`.
-- **Кнопка «Оновити кеш»** — чистить Cache Storage і service workers та перезавантажує сторінку.
+- **Сайт завантажується наперед** — при кожному запуску Minecraft браузер оновлює свою локальну копію
+  сайту: сторінки, картинки, звуки, шрифти. Далі він працює з неї, а не докачує сайт частинами
+  посеред гри.
+- **Кнопка «Оновити кеш»** — заново завантажує весь сайт і відкриває свіжу версію. Те саме робить
+  **Ctrl+F5** у браузері, а звичайний **F5** лише перезавантажує сторінку.
 - **Окремі дані браузера для кожного профілю** — кеш Chromium лежить у теці `cybercore-browser/`
   всередині ігрової директорії.
 - **Врахування дисплея** — зум браузера слідує за масштабом системи (HiDPI/Retina), а частота кадрів

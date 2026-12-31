@@ -172,8 +172,7 @@ public class BrowserScreen extends Screen {
             return true;
         }
         // Not forwarded: ours also retries the real site when parked on the blank fallback page.
-        // Plain F5 is an ordinary reload, so only changed chunks are fetched; ctrl+F5 wipes the
-        // browser-side cache first.
+        // Plain F5 only reloads the page; ctrl+F5 downloads the front-end anew first.
         if (event.key() == InputConstants.KEY_F5) {
             if (event.hasControlDown()) {
                 CybercoreClientClient.hardReloadBrowser();

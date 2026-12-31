@@ -304,6 +304,14 @@ public class CybercoreClientClient implements ClientModInitializer {
         }
     }
 
+    /**
+     * Which copy of the front-end the pages run on. The site's service worker (sw.js there) keeps
+     * a full copy and downloads a fresh one only when a page opens with an id it has not met yet.
+     * The id changes on a game launch and on the player's request (hardReloadBrowser), nowhere
+     * else: reloads, retries and recreated browsers repeat the current one and cost no download.
+     */
+    private static String frontendCopyId = "launch." + System.currentTimeMillis();
+
     /** The URL a browser retries or falls back to - the load guard's target. */
     static String bootUrl(MCEFBrowser browser) {
         return isOverlayBrowser(browser) ? overlayBootUrl() : platformBootUrl();
@@ -558,30 +566,25 @@ public class CybercoreClientClient implements ClientModInitializer {
         });
     }
 
-    private static final String CLEAR_CACHE_AND_RELOAD_JS =
-            "(async function(){"
-            + "try{if(window.caches){var ks=await caches.keys();"
-            + "await Promise.all(ks.map(function(k){return caches.delete(k);}));}}catch(e){}"
-            + "try{if(navigator.serviceWorker){var rs=await navigator.serviceWorker.getRegistrations();"
-            + "await Promise.all(rs.map(function(r){return r.unregister();}));}}catch(e){}"
-            + "location.reload();})();";
+    /** Reopens the current page under the new copy id; the player stays where they were. */
+    private static final String REOPEN_ON_FRESH_COPY_JS =
+            "(function(){var u=new URL(location.href);u.searchParams.set('ccRefresh','%s');"
+            + "location.replace(u.href);})();";
 
-    /**
-     * Ordinary reload of both pages. The service worker updates itself and re-fetches only what
-     * changed, so this is what a page refresh should cost.
-     */
+    /** Ordinary reload of both pages, on the copy of the front-end they already have. */
     static void reloadBrowser() {
         reloadOne(uiBrowser, false);
         reloadOne(overlayBrowser, false);
     }
 
     /**
-     * Throws the whole browser-side cache away and reloads from scratch, service worker included -
-     * the escape hatch for when a bad build got itself cached, not something to do routinely.
+     * Downloads the whole front-end anew and reopens both pages on it. Until it is there the old
+     * pages stay up, and without a connection they come back on the copy they had.
      */
     static void hardReloadBrowser() {
+        frontendCopyId = "manual." + System.currentTimeMillis();
         reloadOne(uiBrowser, true);
-        reloadOne(overlayBrowser, false);
+        reloadOne(overlayBrowser, true);
     }
 
     private static void reloadOne(CybercoreBrowser browser, boolean hard) {
@@ -593,7 +596,8 @@ public class CybercoreClientClient implements ClientModInitializer {
             return;
         }
         if (hard) {
-            browser.executeJavaScript(CLEAR_CACHE_AND_RELOAD_JS, browser.getURL(), 0);
+            browser.executeJavaScript(
+                    REOPEN_ON_FRESH_COPY_JS.formatted(frontendCopyId), browser.getURL(), 0);
         } else {
             browser.reload();
         }
@@ -633,7 +637,7 @@ public class CybercoreClientClient implements ClientModInitializer {
 
     private static String withClientParams(String url) {
         String separator = url.contains("?") ? "&" : "?";
-        return url + separator + "isMCEFcliendMod=true";
+        return url + separator + "isMCEFcliendMod=true&ccRefresh=" + frontendCopyId;
     }
 
 }
